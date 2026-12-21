@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="60%">
+      <stop offset="0" stop-color="#0c1f1d"/>
+      <stop offset="1" stop-color="#050b0d"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="none" stroke="#1d6b55" stroke-width="4"/>
+  <g fill="none" stroke="#2a8a5e" stroke-width="5">
+    <circle cx="128" cy="128" r="100"/>
+    <circle cx="128" cy="128" r="66"/>
+    <circle cx="128" cy="128" r="33"/>
+  </g>
+  <g stroke="#1d6b55" stroke-width="4">
+    <line x1="28" y1="128" x2="228" y2="128"/>
+    <line x1="128" y1="28" x2="128" y2="228"/>
+  </g>
+  <circle cx="186" cy="74" r="13" fill="#3dff93" stroke="#050b0d" stroke-width="3"/>
+  <circle cx="66" cy="96" r="11" fill="#ffc640" stroke="#050b0d" stroke-width="3"/>
+  <circle cx="176" cy="184" r="11" fill="none" stroke="#4aa8ff" stroke-width="5"/>
+  <circle cx="84" cy="190" r="9" fill="#3dff93" stroke="#050b0d" stroke-width="3"/>
+  <path d="M128 168 C110 142 98 126 98 108 A30 30 0 0 1 158 108 C158 126 146 142 128 168 Z" fill="#40e0ff" stroke="#050b0d" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="128" cy="108" r="11" fill="#050b0d"/>
+</svg>

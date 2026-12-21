@@ -1,0 +1,9 @@
+Package: gps-client
+Version: 0.2
+Maintainer: gps-client <rex@linux.com>
+Section: utils
+Architecture: arm64
+Priority: optional
+Depends: libc6 (>= 2.38), libsdl2-2.0-0, libcurl4t64
+Provides: gps-client
+Description: GPS and GNSS receiver monitor: fix, sky view, signal levels, map and raw NMEA, in a window or fullscreen on the framebuffer.

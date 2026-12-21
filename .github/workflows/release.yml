@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential rsync ca-certificates \
+            libsdl2-dev libcurl4-openssl-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Check the version
+        run: |
+          version=$(sed -n 's/^VERSION := //p' Makefile)
+          control=$(sed -n 's/^Version: //p' gps-client/DEBIAN/control)
+          echo "Makefile $version, control $control"
+          test "$version" = "$control"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "${GITHUB_REF_NAME}" = "v$version"
+          fi
+
+      - name: Test
+        run: make test
+
+      - name: Build
+        run: make -j"$(nproc)" CC=gcc
+
+      - name: Package
+        run: |
+          mkdir -p pkg
+          rsync -a --delete --exclude=.gitkeep gps-client/ pkg/gps-client/
+          install -m 755 build/"$(gcc -dumpmachine)"/gps-client pkg/gps-client/usr/bin/gps-client
+          sed -i 's/^Architecture: .*/Architecture: ${{ matrix.arch }}/' pkg/gps-client/DEBIAN/control
+          dpkg-deb --root-owner-group --build pkg/gps-client gps-client-${{ matrix.arch }}.deb
+          dpkg-deb --info gps-client-${{ matrix.arch }}.deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gps-client-${{ matrix.arch }}
+          path: gps-client-${{ matrix.arch }}.deb
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: debs
+          merge-multiple: true
+
+      - name: Release notes from the changelog
+        run: zcat gps-client/usr/share/doc/gps-client/changelog.gz | awk 'NR > 2 && /^ -- /{exit} NR > 2' > notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" debs/*.deb --title "gps-client ${GITHUB_REF_NAME#v}" --notes-file notes.md

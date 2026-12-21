@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GPS Client
+Comment=GPS fix, satellites, signal levels and map
+Exec=gps-client
+Icon=gps-client
+Terminal=false
+Categories=Utility;
