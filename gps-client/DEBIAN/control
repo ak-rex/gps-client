@@ -1,5 +1,5 @@
 Package: gps-client
-Version: 0.2
+Version: 0.3
 Maintainer: gps-client <rex@linux.com>
 Section: utils
 Architecture: arm64

@@ -1,12 +1,12 @@
 # gps-client
 
-A GPS and GNSS receiver monitor for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in a GPS and it finds it, then shows the fix, the satellites, their signal levels, your position on a map and the raw sentences. Made to replace PyGPSClient on the uConsole with the HackerGadgets AIO board, so it's one small binary instead of a Python install, and it works with any serial or USB GPS dongle on any Linux PC. Built the same way as [adsb-radar](https://github.com/ak-rex/adsb-radar): same look, same window or fullscreen modes, same map tiles. Runs on arm64 (uConsole, DevTerm, Raspberry Pi) and x86-64.
+A GPS and GNSS receiver monitor for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in a GPS and it finds it, then shows the fix, the satellites, their signal levels, your position on a map and the raw sentences. Made to replace PyGPSClient on the uConsole with the HackerGadgets AIO board, so it's one small binary instead of a Python install, and it works with any serial or USB GPS dongle on any Linux PC. Built the same way as [adsb-radar](https://github.com/ak-rex/adsb-radar): same look, same window or fullscreen modes, same map tiles. Runs on arm64 (uConsole, DevTerm, Cardputer Zero, Raspberry Pi) and x86-64.
 
 ## What you see
 
 Five tabs along the top, then the fix state (3D FIX, 2D FIX, NO FIX, NO DATA, or DGPS / RTK when the receiver says so), where the data comes from and the messages per second, **REC** and **About** at the top right.
 
-- **FIX:** latitude and longitude (decimal and degrees-minutes-seconds), altitude (metres and feet above sea level, plus the geoid separation), speed (km/h, mph, knots), course, satellites used and in view (per constellation), HDOP / PDOP / VDOP, accuracy (from GST or u-blox; otherwise an estimate from HDOP, marked as one), UTC time and date, how far the system clock is from GPS time with a **SET** button, the Maidenhead grid locator, the receiver's text messages (the antenna state, `ANTENNA OK` / `OPEN` / `SHORT`; `OPEN` or `SHORT` turns the card red with a hint to check the antenna cable), and the distance travelled with a **CLEAR** button. Values turn grey when the fix is lost or stale.
+- **FIX:** latitude and longitude (decimal and degrees-minutes-seconds), altitude (metres and feet above sea level, plus the geoid separation), speed (km/h, mph, knots), course, satellites used and in view (per constellation), HDOP / PDOP / VDOP, accuracy (from GST or u-blox; otherwise an estimate from HDOP, marked as one), UTC time and date, how far the system clock is from GPS time with a **SET** button, the Maidenhead grid locator, the receiver's text messages (the antenna state, `ANTENNA OK` / `OPEN` / `SHORT`; `OPEN` or `SHORT` turns the card red with a hint to check the antenna cable while there's no fix; with a fix it's only shown, since some modules, like the Cardputer Zero Cap's, report `OPEN` with a passive antenna), and the distance travelled with a **CLEAR** button. Values turn grey when the fix is lost or stale.
 - **SKY:** every satellite on a polar plot (north up, rings at 0, 30 and 60 degrees of elevation), coloured by constellation: filled when it's used in the fix, a ring when it's only in view, faded when there's no signal. Beside it, per constellation: used / in view and the average C/N0.
 - **SIGNAL:** a C/N0 bar for each satellite in dB-Hz, bright when used in the fix, named `G5`, `C27` and so on (G GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, I NavIC, S SBAS).
 - **MAP:** your position on map tiles with the trail behind you, a heading line when moving and an accuracy circle when the receiver reports one. It follows you; drag the map to look around, then **RE-CENTRE** to follow again. **ZOOM + / -** or the mouse wheel zoom. **CLEAR TRAIL** starts the trail over.
@@ -40,6 +40,31 @@ On the uConsole:
 - Your user needs to be in the `dialout` group: `sudo usermod -aG dialout $USER`, then log out and back in.
 - Then just run `gps-client`.
 
+## M5Stack Cardputer Zero
+
+On the Cardputer Zero's 320x170 screen it switches to a small layout (short tab names, two-column cards that scroll, a compact sky view, console and map) and runs from the keyboard. It's in the APPLaunch launcher as **GPS Client**.
+
+- **GPS:** the LoRa-1262/GPS Cap's ATGM336H on `/dev/ttyS0`, found by the normal search. The Cap's 5 V supply (`/sys/class/leds/ext_5v_out`) is off until something turns it on: gps-client switches it on when it starts and back off when it quits (if it was already on, it leaves it on).
+- **Permissions:** the user needs the `gpio` group for the 5 V switch (the Cardputer image's udev rule gives `gpio` write access to it), plus `dialout`, `video` and `input`.
+- **Serial console off:** `console=serial0,115200` must not be in `/boot/firmware/cmdline.txt`, or the kernel console sits on the GPS port.
+- **Keys:** F, X, Z and C are up, down, left and right, like in the launcher (Fn + F / Z / X / C work too), Backspace clears, and Sym + T / Sym + R are + and - for the map zoom.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| 1-5, Tab, Shift+Tab | switch tabs (Left / Right too, except on the map) |
+| R | start / stop recording |
+| Arrows | move the map; scroll the FIX cards |
+| + / -, Page Up / Page Down | zoom the map (Page Up / Down scroll the FIX cards a page) |
+| Enter | re-centre the map on you |
+| Space | pause the console |
+| C, Backspace | clear the trail (FIX, MAP) or the console (CONSOLE); on the Cardputer Zero only Backspace, since C is an arrow there |
+| A | About; any key goes back |
+| Q, Esc | quit |
+
+Fullscreen reads the keyboard straight from `/dev/input` and keeps it to itself while running, so keys don't reach the console behind it.
+
 ## Options
 
 ```
@@ -64,10 +89,10 @@ On the uConsole:
 
 | Situation | What it does |
 |---|---|
-| A desktop is running (`DISPLAY` or `WAYLAND_DISPLAY` set) | Opens a 1024x600 window (SDL), mouse or touch through the desktop. `--size WxH` for another size. The window can be resized or maximised and the layout follows (smallest 640x400). |
-| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch and mouse from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor that follows the screen's rotation |
+| A desktop is running (`DISPLAY` or `WAYLAND_DISPLAY` set) | Opens a 1024x600 window (SDL), mouse or touch through the desktop. `--size WxH` for another size. The window can be resized or maximised and the layout follows (smallest 320x170). |
+| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch, mouse and keyboard from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor that follows the screen's rotation |
 
-`--window` and `--fullscreen` override the choice. The FIX cards fit the screen (four columns on the uConsole's 1280x720, three at 1024x600, two on small windows, where the page scrolls).
+`--window` and `--fullscreen` override the choice. The FIX cards fit the screen (four columns on the uConsole's 1280x720, three at 1024x600, two on small windows, where the page scrolls). Screens under 240 pixels tall or 400 wide, like the Cardputer Zero's 320x170, get the small layout.
 
 ## Maps
 
@@ -77,7 +102,7 @@ The same tiles as adsb-radar: `STYLE/Z/X/Y.png` in `~/.local/share/gps-client/ma
 - **Starter packs** (zoom 0-6, whole world): `atlas`, `dark-matter-brown`, `osm`, `positron` from images.ak-rex.com, e.g. `https://images.ak-rex.com/download/dark-matter-brown.zip`. Each zip holds `maps/STYLE/`, so unzip it into `~/.local/share/gps-client/`.
 - **Dark Matter and Positron** from CARTO need a free non-commercial key from https://carto.com/basemaps/apikey, on the first line of `~/.local/share/gps-client/carto-key.txt`. CARTO's terms rule out moving vehicles, so use OSM or your own tiles in the car.
 
-When a zoom level is missing it stretches the deepest one it has. Downloads say `gps-client/0.2 (+https://github.com/ak-rex)` in the User-Agent, as OpenStreetMap asks. Map downloads tell the tile server which area you're looking at; `--offline` stops them.
+When a zoom level is missing it stretches the deepest one it has. Downloads say `gps-client/0.3 (+https://github.com/ak-rex)` in the User-Agent, as OpenStreetMap asks. Map downloads tell the tile server which area you're looking at; `--offline` stops them.
 
 ## Recording
 
@@ -93,7 +118,8 @@ The CLOCK card shows how far the system clock is from GPS time (about: serial se
 ## Permissions
 
 - **Serial ports:** the `dialout` group.
-- **Fullscreen:** the `video` group for `/dev/fb0` and the `input` group for touch and mouse.
+- **Fullscreen:** the `video` group for `/dev/fb0` and the `input` group for touch, mouse and keyboard.
+- **Cardputer Zero Cap power:** the `gpio` group.
 
 ## Building
 
@@ -124,11 +150,11 @@ rsync -a --delete --exclude=.gitkeep gps-client/ /tmp/gps-client/
 dpkg-deb --root-owner-group --build /tmp/gps-client gps-client.deb
 ```
 
-For amd64, build with `CC=gcc`, install `build/x86_64-linux-gnu/gps-client` and set `Architecture: amd64` in the copy's `DEBIAN/control`. The package depends on `libc6 (>= 2.38), libsdl2-2.0-0, libcurl4t64`, puts a GPS Client entry in the Accessories menu and installs a man page (`man gps-client`).
+For amd64, build with `CC=gcc`, install `build/x86_64-linux-gnu/gps-client` and set `Architecture: amd64` in the copy's `DEBIAN/control`. The package depends on `libc6 (>= 2.38), libsdl2-2.0-0, libcurl4t64`, puts a GPS Client entry in the Accessories menu and in the Cardputer Zero's APPLaunch, and installs a man page (`man gps-client`).
 
 ## Releases
 
-Pushing a tag like `v0.2` runs `.github/workflows/release.yml`: it builds and tests on amd64 and arm64 in Debian trixie, packages both debs and publishes them as `gps-client-amd64.deb` and `gps-client-arm64.deb` on a GitHub release, with the top changelog entry as the notes. The tag has to match the version in the Makefile and `DEBIAN/control`.
+Pushing a tag like `v0.3` runs `.github/workflows/release.yml`: it builds and tests on amd64 and arm64 in Debian trixie, packages both debs and publishes them as `gps-client-amd64.deb` and `gps-client-arm64.deb` on a GitHub release, with the top changelog entry as the notes. The tag has to match the version in the Makefile and `DEBIAN/control`.
 
 ## Licence
 

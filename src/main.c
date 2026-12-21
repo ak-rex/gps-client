@@ -51,6 +51,11 @@ static void on_signal(int sig)
 	s_stop = sig;
 }
 
+static void quit(void)
+{
+	s_stop = SIGTERM;
+}
+
 static int feed(const uint8_t *data, size_t len)
 {
 	pthread_mutex_lock(&s_lock);
@@ -161,6 +166,8 @@ static void usage(FILE *f)
 		"  -F, --fb DEV         framebuffer device (default /dev/fb0)\n"
 		"  -R, --rotate DEG     0, 90, 180 or 270 (default: same as the console)\n"
 		"  -V, --version, -h, --help\n"
+		"Keys: 1-5 or Tab tabs, R record, arrows move the map or scroll, + - zoom,\n"
+		"Enter re-centre, Space pause the console, C clear, A about, Q or Esc quit.\n"
 		"The port and baud rate that worked are kept in ~/.local/share/gps-client/settings\n"
 		"and tried first next time.\n");
 }
@@ -243,8 +250,8 @@ int main(int argc, char **argv)
 			dopts.mode = DISPLAY_WINDOW;
 			break;
 		case 'W':
-			if (sscanf(optarg, "%dx%d", &dopts.win_w, &dopts.win_h) != 2 || dopts.win_w < 320 || dopts.win_h < 240) {
-				fprintf(stderr, "gps-client: --size wants WxH, at least 320x240\n");
+			if (sscanf(optarg, "%dx%d", &dopts.win_w, &dopts.win_h) != 2 || dopts.win_w < 320 || dopts.win_h < 170) {
+				fprintf(stderr, "gps-client: --size wants WxH, at least 320x170\n");
 				return 1;
 			}
 			break;
@@ -319,6 +326,7 @@ int main(int argc, char **argv)
 	}
 	s_cfg.app = "gps-client " VERSION;
 	s_cfg.set_clock = set_clock;
+	s_cfg.quit = quit;
 
 	sopts.saved_port = s_saved_port;
 	sopts.saved_baud = s_saved_baud;
@@ -344,6 +352,7 @@ int main(int argc, char **argv)
 		usleep(wait * 1000);
 	}
 	ui_stop();
+	source_stop();
 	display_stop();
 	printf("gps-client: stopped\n");
 	return 0;

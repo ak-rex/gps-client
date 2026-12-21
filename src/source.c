@@ -23,6 +23,7 @@
 #define QUIET_MS 10000
 #define GPSD_WAIT_MS 5000
 #define RESCAN_MS 3000
+#define EXT5V "/sys/class/leds/ext_5v_out"
 
 static source_opts_t s_o;
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -30,6 +31,8 @@ static char s_status[200];
 static bool s_live;
 static int s_fd = -1;
 static gnss_t s_probe;
+static bool s_power_ours;
+static char s_power_err[120];
 
 static int64_t mono_ms(void)
 {
@@ -156,6 +159,12 @@ static int open_port(const char *path, int *err)
 			close(fd);
 			return -1;
 		}
+	}
+	int ld = N_TTY;
+	if (ioctl(fd, TIOCGETD, &ld) == 0 && ld != N_TTY) {
+		*err = EBUSY;
+		close(fd);
+		return -1;
 	}
 	ioctl(fd, TIOCEXCL);
 	return fd;
@@ -485,7 +494,9 @@ static void *source_thread(void *arg)
 		for (int i = 0; i < n && !stopping() && !used; i++)
 			used = use_port(ports[i], s_o.baud, why, sizeof(why));
 		if (!used) {
-			if (why[0])
+			if (s_power_err[0])
+				status(false, "no GPS found: %s", s_power_err);
+			else if (why[0])
 				status(false, "no GPS found: %s", why);
 			else
 				status(false, "no GPS found (checked %d serial port%s)", n, n == 1 ? "" : "s");
@@ -495,12 +506,63 @@ static void *source_thread(void *arg)
 	return NULL;
 }
 
+static int read_num(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return -1;
+	int v = -1;
+	if (fscanf(f, "%d", &v) != 1)
+		v = -1;
+	fclose(f);
+	return v;
+}
+
+static bool write_num(const char *path, int v)
+{
+	FILE *f = fopen(path, "w");
+	if (!f)
+		return false;
+	fprintf(f, "%d\n", v);
+	return fclose(f) == 0;
+}
+
+static void power_on(void)
+{
+	int now = read_num(EXT5V "/brightness");
+	if (now < 0)
+		return;
+	if (now > 0) {
+		printf("gps-client: Cap 5 V already on\n");
+		return;
+	}
+	int max = read_num(EXT5V "/max_brightness");
+	if (!write_num(EXT5V "/brightness", max > 0 ? max : 1)) {
+		snprintf(s_power_err, sizeof(s_power_err), "can't switch the Cap 5 V on (%s): add your user to the gpio group", strerror(errno));
+		fprintf(stderr, "gps-client: %s\n", s_power_err);
+		return;
+	}
+	s_power_ours = true;
+	printf("gps-client: Cap 5 V switched on\n");
+}
+
+void source_stop(void)
+{
+	if (!s_power_ours)
+		return;
+	s_power_ours = false;
+	if (write_num(EXT5V "/brightness", 0))
+		printf("gps-client: Cap 5 V switched off\n");
+}
+
 bool source_start(const source_opts_t *opts)
 {
 	s_o = *opts;
 	if (s_o.speed <= 0)
 		s_o.speed = 1.0;
 	status(false, "starting");
+	if (!s_o.file && !s_o.gpsd)
+		power_on();
 	pthread_t th;
 	if (pthread_create(&th, NULL, source_thread, NULL) != 0)
 		return false;

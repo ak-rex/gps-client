@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=GPS Client
+Exec=/usr/bin/gps-client --fullscreen
+Terminal=false
+Icon=share/images/gps-client.png
+Type=Application

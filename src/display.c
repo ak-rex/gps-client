@@ -17,6 +17,8 @@
 #define FBCON_ROTATE_PATH "/sys/class/graphics/fbcon/rotate"
 #define CURSOR_SIZE 12
 #define MAX_MICE 4
+#define MAX_KBDS 4
+#define KEYQ 32
 #define BITS_LONG (8 * sizeof(long))
 #define HAS_BIT(b, n) (((b)[(n) / BITS_LONG] >> ((n) % BITS_LONG)) & 1)
 
@@ -30,9 +32,19 @@ typedef struct {
 	lv_obj_t *cursor;
 } mouse_t;
 
+typedef struct {
+	int fd;
+	char path[300];
+	bool tca;
+	bool shift;
+} kbd_t;
+
 static int s_console_fd = -1;
 static lv_display_t *s_disp;
 static mouse_t s_mice[MAX_MICE];
+static kbd_t s_kbds[MAX_KBDS];
+static int s_keyq[KEYQ];
+static int s_keyq_n;
 static float s_wheel;
 static int32_t s_wheel_x;
 static int32_t s_wheel_y;
@@ -187,6 +199,148 @@ static bool is_mouse(int fd)
 	return HAS_BIT(rel, REL_X) && HAS_BIT(rel, REL_Y);
 }
 
+static bool is_keyboard(int fd)
+{
+	unsigned long ev[(EV_MAX + BITS_LONG) / BITS_LONG] = {0};
+	unsigned long key[(KEY_MAX + BITS_LONG) / BITS_LONG] = {0};
+	if (ioctl(fd, EVIOCGBIT(0, sizeof(ev)), ev) < 0 || !HAS_BIT(ev, EV_KEY))
+		return false;
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key)), key) < 0)
+		return false;
+	return HAS_BIT(key, KEY_Q) && HAS_BIT(key, KEY_ENTER);
+}
+
+static int evdev_key(const kbd_t *k, int code)
+{
+	if (code >= KEY_1 && code <= KEY_5)
+		return '1' + (code - KEY_1);
+	if (k->tca) {
+		switch (code) {
+		case KEY_F:
+			return UI_KEY_UP;
+		case KEY_X:
+			return UI_KEY_DOWN;
+		case KEY_Z:
+			return UI_KEY_LEFT;
+		case KEY_C:
+			return UI_KEY_RIGHT;
+		default:
+			break;
+		}
+	}
+	switch (code) {
+	case KEY_UP:
+		return UI_KEY_UP;
+	case KEY_DOWN:
+		return UI_KEY_DOWN;
+	case KEY_LEFT:
+		return UI_KEY_LEFT;
+	case KEY_RIGHT:
+		return UI_KEY_RIGHT;
+	case KEY_ENTER:
+	case KEY_KPENTER:
+		return UI_KEY_ENTER;
+	case KEY_ESC:
+		return UI_KEY_ESC;
+	case KEY_TAB:
+		return k->shift ? UI_KEY_BACKTAB : UI_KEY_TAB;
+	case KEY_PAGEUP:
+		return UI_KEY_PGUP;
+	case KEY_PAGEDOWN:
+		return UI_KEY_PGDN;
+	case KEY_EQUAL:
+		return UI_KEY_ZOOM_IN;
+	case KEY_MINUS:
+		return UI_KEY_ZOOM_OUT;
+	case KEY_KPPLUS:
+		return k->tca ? 0 : UI_KEY_ZOOM_IN;
+	case KEY_KPMINUS:
+		return k->tca ? 0 : UI_KEY_ZOOM_OUT;
+	case KEY_KP8:
+	case KEY_KP9:
+		return k->tca ? UI_KEY_ZOOM_IN : 0;
+	case KEY_KP7:
+		return k->tca ? UI_KEY_ZOOM_OUT : 0;
+	case KEY_SPACE:
+		return ' ';
+	case KEY_R:
+		return 'r';
+	case KEY_C:
+	case KEY_BACKSPACE:
+		return 'c';
+	case KEY_A:
+		return 'a';
+	case KEY_Q:
+		return 'q';
+	case KEY_LEFTCTRL:
+	case KEY_RIGHTCTRL:
+	case KEY_LEFTALT:
+	case KEY_RIGHTALT:
+	case KEY_LEFTMETA:
+	case KEY_RIGHTMETA:
+	case KEY_CAPSLOCK:
+	case KEY_CD:
+	case KEY_DVD:
+		return 0;
+	default:
+		return UI_KEY_OTHER;
+	}
+}
+
+static void read_keys(lv_timer_t *t)
+{
+	(void)t;
+	for (int i = 0; i < MAX_KBDS; i++) {
+		kbd_t *k = &s_kbds[i];
+		struct input_event ev;
+		ssize_t n;
+		while (k->fd >= 0 && (n = read(k->fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
+			if (ev.type != EV_KEY)
+				continue;
+			if (ev.code == KEY_LEFTSHIFT || ev.code == KEY_RIGHTSHIFT) {
+				k->shift = ev.value != 0;
+				continue;
+			}
+			int key = ev.value ? evdev_key(k, ev.code) : 0;
+			if (key)
+				ui_key(key);
+		}
+		if (k->fd >= 0 && n < 0 && errno != EAGAIN) {
+			close(k->fd);
+			k->fd = -1;
+			k->path[0] = 0;
+		}
+	}
+}
+
+static void add_keyboard(const char *path)
+{
+	kbd_t *slot = NULL;
+	for (int i = 0; i < MAX_KBDS; i++) {
+		if (s_kbds[i].path[0] && strcmp(s_kbds[i].path, path) == 0)
+			return;
+		if (!s_kbds[i].path[0] && !slot)
+			slot = &s_kbds[i];
+	}
+	if (!slot)
+		return;
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	if (!is_keyboard(fd)) {
+		close(fd);
+		return;
+	}
+	char name[128] = "";
+	ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+	ioctl(fd, EVIOCGRAB, 1);
+	slot->fd = fd;
+	snprintf(slot->path, sizeof(slot->path), "%s", path);
+	slot->tca = strstr(name, "tca8418") != NULL;
+	slot->shift = false;
+	printf("gps-client: keyboard %s (%s)\n", path, name);
+}
+
 static void find_mice(lv_timer_t *t)
 {
 	(void)t;
@@ -199,6 +353,7 @@ static void find_mice(lv_timer_t *t)
 			continue;
 		char path[300];
 		snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
+		add_keyboard(path);
 		mouse_t *slot = NULL;
 		bool known = false;
 		for (int i = 0; i < MAX_MICE; i++) {
@@ -242,13 +397,66 @@ static void drop_indev(void *arg)
 static void on_input(lv_indev_t *indev, lv_evdev_type_t type, void *user_data)
 {
 	(void)user_data;
-	if (type == LV_EVDEV_TYPE_REL)
+	if (type == LV_EVDEV_TYPE_REL || type == LV_EVDEV_TYPE_KEY)
 		lv_async_call(drop_indev, indev);
+}
+
+static int sdl_key(const SDL_KeyboardEvent *k)
+{
+	SDL_Keycode c = k->keysym.sym;
+	if (c >= SDLK_1 && c <= SDLK_5)
+		return '1' + (int)(c - SDLK_1);
+	switch (c) {
+	case SDLK_UP:
+		return UI_KEY_UP;
+	case SDLK_DOWN:
+		return UI_KEY_DOWN;
+	case SDLK_LEFT:
+		return UI_KEY_LEFT;
+	case SDLK_RIGHT:
+		return UI_KEY_RIGHT;
+	case SDLK_RETURN:
+	case SDLK_KP_ENTER:
+		return UI_KEY_ENTER;
+	case SDLK_ESCAPE:
+		return UI_KEY_ESC;
+	case SDLK_TAB:
+		return (k->keysym.mod & KMOD_SHIFT) ? UI_KEY_BACKTAB : UI_KEY_TAB;
+	case SDLK_PAGEUP:
+		return UI_KEY_PGUP;
+	case SDLK_PAGEDOWN:
+		return UI_KEY_PGDN;
+	case SDLK_EQUALS:
+	case SDLK_PLUS:
+	case SDLK_KP_PLUS:
+		return UI_KEY_ZOOM_IN;
+	case SDLK_MINUS:
+	case SDLK_KP_MINUS:
+		return UI_KEY_ZOOM_OUT;
+	case SDLK_SPACE:
+		return ' ';
+	case SDLK_r:
+		return 'r';
+	case SDLK_c:
+	case SDLK_BACKSPACE:
+		return 'c';
+	case SDLK_a:
+		return 'a';
+	case SDLK_q:
+		return 'q';
+	default:
+		return c >= SDLK_LCTRL && c <= SDLK_RGUI ? 0 : UI_KEY_OTHER;
+	}
 }
 
 static int wheel_watch(void *user, SDL_Event *ev)
 {
 	(void)user;
+	if (ev->type == SDL_KEYDOWN) {
+		int k = sdl_key(&ev->key);
+		if (k && s_keyq_n < KEYQ)
+			s_keyq[s_keyq_n++] = k;
+	}
 	if (ev->type == SDL_MOUSEWHEEL) {
 		float y = ev->wheel.preciseY;
 		if (ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
@@ -263,6 +471,11 @@ static int wheel_watch(void *user, SDL_Event *ev)
 static void wheel_timer(lv_timer_t *t)
 {
 	(void)t;
+	int keys[KEYQ], nk = s_keyq_n;
+	memcpy(keys, s_keyq, sizeof(int) * (size_t)nk);
+	s_keyq_n = 0;
+	for (int i = 0; i < nk; i++)
+		ui_key(keys[i]);
 	int steps = (int)s_wheel;
 	if (!steps)
 		return;
@@ -277,7 +490,7 @@ static lv_display_t *window_start(const display_opts_t *o)
 		return NULL;
 	lv_sdl_window_set_title(disp, "GPS Client");
 	lv_sdl_window_set_resizeable(disp, true);
-	SDL_SetWindowMinimumSize(lv_sdl_window_get_window(disp), 640, 400);
+	SDL_SetWindowMinimumSize(lv_sdl_window_get_window(disp), 320, 170);
 	lv_sdl_mouse_create();
 	lv_sdl_keyboard_create();
 	SDL_AddEventWatch(wheel_watch, NULL);
@@ -306,10 +519,13 @@ static lv_display_t *fullscreen_start(const display_opts_t *o)
 	s_disp = disp;
 	for (int i = 0; i < MAX_MICE; i++)
 		s_mice[i].fd = -1;
+	for (int i = 0; i < MAX_KBDS; i++)
+		s_kbds[i].fd = -1;
 	if (lv_evdev_discovery_start(on_input, NULL) != LV_RESULT_OK)
 		fprintf(stderr, "gps-client: no touch or mouse input (is your user in the input group?)\n");
 	find_mice(NULL);
 	lv_timer_create(find_mice, 2000, NULL);
+	lv_timer_create(read_keys, 20, NULL);
 	printf("gps-client: fullscreen on %s, rotated %d\n", o->fb, rot);
 	return disp;
 }
@@ -326,6 +542,13 @@ lv_display_t *display_start(const display_opts_t *o)
 
 void display_stop(void)
 {
+	for (int i = 0; i < MAX_KBDS; i++) {
+		if (s_kbds[i].path[0] && s_kbds[i].fd >= 0) {
+			ioctl(s_kbds[i].fd, EVIOCGRAB, 0);
+			close(s_kbds[i].fd);
+			s_kbds[i].fd = -1;
+		}
+	}
 	if (s_console_fd >= 0) {
 		ioctl(s_console_fd, KDSETMODE, KD_TEXT);
 		close(s_console_fd);

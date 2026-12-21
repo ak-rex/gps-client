@@ -22,6 +22,7 @@ typedef struct {
 } source_opts_t;
 
 bool source_start(const source_opts_t *opts);
+void source_stop(void);
 void source_status(char *out, size_t n);
 bool source_live(void);
 int source_write(const uint8_t *data, size_t len);

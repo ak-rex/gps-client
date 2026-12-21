@@ -16,8 +16,26 @@ typedef struct {
 	void (*tile_want)(const char *style, int z, int x, int y);
 	unsigned (*tile_landed)(void);
 	int (*set_clock)(double epoch, char *msg, size_t msg_n);
+	void (*quit)(void);
 } ui_config_t;
+
+enum {
+	UI_KEY_UP = 0x100,
+	UI_KEY_DOWN,
+	UI_KEY_LEFT,
+	UI_KEY_RIGHT,
+	UI_KEY_ENTER,
+	UI_KEY_ESC,
+	UI_KEY_TAB,
+	UI_KEY_BACKTAB,
+	UI_KEY_PGUP,
+	UI_KEY_PGDN,
+	UI_KEY_ZOOM_IN,
+	UI_KEY_ZOOM_OUT,
+	UI_KEY_OTHER,
+};
 
 void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot);
 void ui_wheel(int steps, int32_t x, int32_t y);
+void ui_key(int key);
 void ui_stop(void);

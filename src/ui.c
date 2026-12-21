@@ -9,8 +9,12 @@
 #include "lvgl.h"
 #include "ui.h"
 
-#define TOP_H 46
-#define GAP 8
+#define TOP_BIG 46
+#define TOP_SMALL 24
+#define GAP_BIG 8
+#define GAP_SMALL 4
+#define TOP_H s_top
+#define GAP s_gap
 #define TABS 5
 #define FIX_CARDS 14
 #define SKY_MAX 96
@@ -44,6 +48,7 @@ extern const lv_image_dsc_t ak_rex_logo;
 
 static const uint32_t SYS_COL[SYS_COUNT] = {0x3dff93, 0xff7a5c, 0x4aa8ff, 0xffc640, 0xd07aff, 0x40e0ff, 0xa8b0b0};
 static const char *const TAB_NAMES[TABS] = {"FIX", "SKY", "SIGNAL", "MAP", "CONSOLE"};
+static const char *const TAB_SHORT[TABS] = {"FIX", "SKY", "SIG", "MAP", "LOG"};
 static const char *const CARD_KEYS[FIX_CARDS] = {"FIX", "LATITUDE", "LONGITUDE", "ALTITUDE", "SPEED", "COURSE", "SATELLITES",
 	"DOP", "ACCURACY", "UTC", "CLOCK", "GRID", "RECEIVER", "TRACK"};
 
@@ -64,6 +69,13 @@ typedef struct {
 } sigbar_t;
 
 static ui_config_t s_cfg;
+static bool s_small;
+static int s_top = TOP_BIG;
+static int s_gap = GAP_BIG;
+static int s_fix_step;
+static int s_sky_dot = 28;
+static int s_dot_r = 10;
+static int s_head_len = 44;
 static ui_snapshot_fn s_snapshot;
 static gnss_t s_g;
 static char s_src[200];
@@ -203,9 +215,9 @@ static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
 static void backing(lv_obj_t *l)
 {
 	lv_obj_set_style_bg_color(l, lv_color_hex(COL_BG), 0);
-	lv_obj_set_style_bg_opa(l, LV_OPA_70, 0);
-	lv_obj_set_style_pad_hor(l, 4, 0);
-	lv_obj_set_style_pad_ver(l, 2, 0);
+	lv_obj_set_style_bg_opa(l, LV_OPA_60, 0);
+	lv_obj_set_style_pad_hor(l, 3, 0);
+	lv_obj_set_style_pad_ver(l, 1, 0);
 	lv_obj_set_style_radius(l, 3, 0);
 }
 
@@ -372,10 +384,9 @@ static void badge(char *out, size_t n, uint32_t *col)
 	*col = d2 ? COL_WARN : COL_TEXT;
 }
 
-static void tab_cb(lv_event_t *e)
+static void set_tab(int t)
 {
-	int t = (int)(intptr_t)lv_event_get_user_data(e);
-	if (t == s_tab)
+	if (t == s_tab || t < 0 || t >= TABS)
 		return;
 	s_tab = t;
 	for (int i = 0; i < TABS; i++) {
@@ -386,6 +397,11 @@ static void tab_cb(lv_event_t *e)
 	s_laid_z = -1;
 	s_con_shown = (uint32_t)-1;
 	refresh(NULL);
+}
+
+static void tab_cb(lv_event_t *e)
+{
+	set_tab((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void gpx_time(char *out, size_t n)
@@ -578,14 +594,14 @@ static void about_cb(lv_event_t *e)
 	lv_obj_set_size(col, w, LV_SIZE_CONTENT);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_row(col, 10, 0);
+	lv_obj_set_style_pad_row(col, s_small ? 2 : 10, 0);
 	lv_obj_set_clickable(col, false);
 	lv_obj_center(col);
 
 	lv_obj_t *logo = lv_image_create(col);
 	lv_image_set_src(logo, &ak_rex_logo);
 	int lw = ak_rex_logo.header.w, lh = ak_rex_logo.header.h;
-	int room_w = w - 40, room_h = h - 200;
+	int room_w = w - 40, room_h = s_small ? h - 72 : h - 200;
 	int scale = 256;
 	if (lw > room_w)
 		scale = 256 * room_w / lw;
@@ -598,15 +614,48 @@ static void about_cb(lv_event_t *e)
 		lv_obj_set_size(logo, lw * scale / 256, lh * scale / 256);
 		lv_image_set_inner_align(logo, LV_IMAGE_ALIGN_CENTER);
 	}
-	lv_obj_t *name = text(col, &lv_font_montserrat_20, COL_WHITE);
+	const lv_font_t *f1 = s_small ? &lv_font_montserrat_12 : &lv_font_montserrat_20;
+	const lv_font_t *f2 = s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_14;
+	lv_obj_t *name = text(col, f1, COL_WHITE);
 	lv_label_set_text(name, "AK-Rex");
-	lv_obj_t *site = text(col, &lv_font_montserrat_20, COL_RED);
+	lv_obj_t *site = text(col, f1, COL_RED);
 	lv_label_set_text(site, "ak-rex.com");
-	lv_obj_t *app = text(col, &lv_font_montserrat_14, COL_DIM);
+	lv_obj_t *app = text(col, f2, COL_DIM);
 	lv_label_set_text(app, s_cfg.app);
-	lv_obj_t *hint = text(col, &lv_font_montserrat_14, COL_DIM);
-	lv_label_set_text(hint, "tap anywhere to go back");
+	lv_obj_t *hint = text(col, f2, COL_DIM);
+	lv_label_set_text(hint, s_small ? "1-5 tabs, R rec, +/- zoom, Q quit" : "tap anywhere or press a key to go back");
 	lv_screen_load(s_about);
+}
+
+static void small_font(lv_obj_t *b, const lv_font_t *f)
+{
+	lv_obj_set_style_text_font(btn_label(b), f, 0);
+	lv_obj_set_style_radius(b, 4, 0);
+}
+
+static void build_bar_small(void)
+{
+	int bw = 34, bh = TOP_H - 4;
+	for (int i = 0; i < TABS; i++) {
+		s_tab_btn[i] = button(s_main, TAB_SHORT[i], 2 + i * (bw + 2), 2, bw, bh, tab_cb, (void *)(intptr_t)i);
+		small_font(s_tab_btn[i], &lv_font_montserrat_12);
+		if (i == s_tab) {
+			lv_obj_set_style_bg_color(s_tab_btn[i], lv_color_hex(COL_LINE), 0);
+			text_col(btn_label(s_tab_btn[i]), COL_WHITE);
+		}
+	}
+	int ab_w = 22, rec_w = 48;
+	int ab_x = s_w - ab_w - 2, rec_x = ab_x - rec_w - 2;
+	small_font(button(s_main, LV_SYMBOL_LIST, ab_x, 2, ab_w, bh, about_cb, NULL), &lv_font_montserrat_12);
+	s_rec_btn = button(s_main, LV_SYMBOL_PLAY " REC", rec_x, 2, rec_w, bh, rec_cb, NULL);
+	small_font(s_rec_btn, &lv_font_montserrat_12);
+	s_rec_label = btn_label(s_rec_btn);
+	int sx = 2 + TABS * (bw + 2) + 2;
+	s_badge = text(s_main, &lv_font_montserrat_12, COL_GREY);
+	lv_obj_set_pos(s_badge, sx, (TOP_H - 15) / 2);
+	lv_obj_set_size(s_badge, rec_x - sx - 2, 16);
+	lv_label_set_long_mode(s_badge, LV_LABEL_LONG_MODE_DOTS);
+	s_src_label = NULL;
 }
 
 static void build_bar(void)
@@ -615,6 +664,10 @@ static void build_bar(void)
 	lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0);
 	lv_obj_set_style_border_width(bar, 1, 0);
 	lv_obj_set_style_border_color(bar, lv_color_hex(COL_LINE), 0);
+	if (s_small) {
+		build_bar_small();
+		return;
+	}
 	int bw = (s_w * 52 / 100) / TABS;
 	if (bw > 116)
 		bw = 116;
@@ -656,9 +709,45 @@ static lv_obj_t *new_page(int i)
 	return p;
 }
 
+static void build_fix_small(lv_obj_t *p)
+{
+	int cols = 2, ch = 44;
+	int cw = (s_w - GAP * (cols + 1)) / cols;
+	s_fix_step = ch + GAP;
+	lv_obj_set_scrollable(p, true);
+	lv_obj_set_scroll_dir(p, LV_DIR_VER);
+	for (int i = 0; i < FIX_CARDS; i++) {
+		int cx = GAP + (i % cols) * (cw + GAP), cy = GAP + (i / cols) * (ch + GAP);
+		lv_obj_t *c = box(p, cx, cy, cw, ch, COL_CARD);
+		lv_obj_set_style_radius(c, 5, 0);
+		lv_obj_set_style_border_width(c, 1, 0);
+		lv_obj_set_style_border_color(c, lv_color_hex(COL_LINE), 0);
+		lv_obj_set_style_border_opa(c, LV_OPA_50, 0);
+		lv_obj_t *k = text(c, &lv_font_montserrat_10, COL_DIM);
+		lv_label_set_text(k, CARD_KEYS[i]);
+		lv_obj_set_pos(k, 6, 2);
+		s_card_val[i] = text(c, &lv_font_montserrat_14, COL_TEXT);
+		lv_obj_set_pos(s_card_val[i], 6, 13);
+		lv_obj_set_size(s_card_val[i], cw - 12, 17);
+		lv_label_set_long_mode(s_card_val[i], LV_LABEL_LONG_MODE_DOTS);
+		s_card_sub[i] = text(c, &lv_font_montserrat_10, COL_DIM);
+		lv_obj_set_pos(s_card_sub[i], 6, 30);
+		lv_obj_set_size(s_card_sub[i], cw - 12, 12);
+		lv_label_set_long_mode(s_card_sub[i], LV_LABEL_LONG_MODE_DOTS);
+		if (i == 10)
+			small_font(button(c, "SET", cw - 38, 2, 34, 14, clock_cb, NULL), &lv_font_montserrat_10);
+		if (i == 13)
+			small_font(button(c, "CLEAR", cw - 42, 2, 38, 14, clear_track_cb, NULL), &lv_font_montserrat_10);
+	}
+}
+
 static void build_fix(void)
 {
 	lv_obj_t *p = new_page(0);
+	if (s_small) {
+		build_fix_small(p);
+		return;
+	}
 	int ph = s_h - TOP_H;
 	int cols = s_w / 300;
 	if (cols < 2)
@@ -673,6 +762,7 @@ static void build_fix(void)
 		lv_obj_set_scrollable(p, true);
 		lv_obj_set_scroll_dir(p, LV_DIR_VER);
 	}
+	s_fix_step = ch + GAP;
 	const lv_font_t *big = ch >= 140 ? &lv_font_montserrat_32 : ch >= 104 ? &lv_font_montserrat_24 : &lv_font_montserrat_20;
 	for (int i = 0; i < FIX_CARDS; i++) {
 		int cx = GAP + (i % cols) * (cw + GAP), cy = GAP + (i / cols) * (ch + GAP);
@@ -706,10 +796,14 @@ static void build_sky(void)
 	int side = ph - 2 * GAP;
 	if (side > s_w * 62 / 100)
 		side = s_w * 62 / 100;
-	bool tall = s_w < s_h;
+	bool tall = s_w < s_h && !s_small;
 	if (tall)
 		side = s_w - 2 * GAP;
-	s_sky_r = side / 2 - 18;
+	const lv_font_t *fs = s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_12;
+	const lv_font_t *fl = s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_16;
+	int edge = s_small ? 12 : 18, row = s_small ? 15 : 30, ldot = s_small ? 8 : 16;
+	s_sky_dot = s_small ? 18 : 28;
+	s_sky_r = side / 2 - edge;
 	s_sky_cx = GAP + side / 2;
 	s_sky_cy = GAP + side / 2;
 	lv_obj_t *plot = box(p, GAP, GAP, side, side, COL_BG);
@@ -729,9 +823,9 @@ static void build_sky(void)
 		}
 		plain(ring);
 		if (i > 0) {
-			lv_obj_t *l = text(p, &lv_font_montserrat_12, COL_DIM);
+			lv_obj_t *l = text(p, fs, COL_DIM);
 			lv_label_set_text(l, i == 1 ? "30\xc2\xb0" : "60\xc2\xb0");
-			lv_obj_set_pos(l, s_sky_cx + 4, s_sky_cy - r - 16);
+			lv_obj_set_pos(l, s_sky_cx + 4, s_sky_cy - r - (s_small ? 12 : 16));
 		}
 	}
 	static lv_point_precise_t ax[2][2];
@@ -753,75 +847,79 @@ static void build_sky(void)
 	}
 	static const char *const nesw[4] = {"N", "E", "S", "W"};
 	for (int i = 0; i < 4; i++) {
-		lv_obj_t *l = text(p, &lv_font_montserrat_16, COL_TEXT);
+		lv_obj_t *l = text(p, s_small ? &lv_font_montserrat_12 : &lv_font_montserrat_16, COL_TEXT);
 		lv_label_set_text(l, nesw[i]);
 		int dx = i == 1 ? 1 : i == 3 ? -1 : 0, dy = i == 0 ? -1 : i == 2 ? 1 : 0;
-		lv_obj_set_pos(l, s_sky_cx + dx * (s_sky_r + 9) - 6, s_sky_cy + dy * (s_sky_r + 9) - 9);
+		int off = s_small ? 6 : 9;
+		lv_obj_set_pos(l, s_sky_cx + dx * (s_sky_r + off) - (s_small ? 4 : 6), s_sky_cy + dy * (s_sky_r + off) - off);
 	}
 	for (int i = 0; i < SKY_MAX; i++) {
 		lv_obj_t *d = lv_obj_create(p);
 		lv_obj_remove_style_all(d);
-		lv_obj_set_size(d, 28, 28);
+		lv_obj_set_size(d, s_sky_dot, s_sky_dot);
 		lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-		lv_obj_set_style_border_width(d, 2, 0);
+		lv_obj_set_style_border_width(d, s_small ? 1 : 2, 0);
 		lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
 		plain(d);
 		lv_obj_set_hidden(d, true);
-		lv_obj_t *l = text(d, &lv_font_montserrat_12, COL_BG);
+		lv_obj_t *l = text(d, s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_12, COL_BG);
 		lv_obj_center(l);
 		s_sky[i].dot = d;
 		s_sky[i].label = l;
 	}
 	int lx = tall ? GAP : GAP * 3 + side, ly = tall ? side + 2 * GAP : GAP * 2;
-	lv_obj_t *h = text(p, &lv_font_montserrat_16, COL_WHITE);
-	lv_label_set_text(h, "SYSTEM        USED / IN VIEW   C/N0");
+	if (s_small)
+		ly = GAP;
+	lv_obj_t *h = text(p, fl, COL_WHITE);
+	lv_label_set_text(h, s_small ? "SYSTEM     USED / VIEW   C/N0" : "SYSTEM        USED / IN VIEW   C/N0");
 	lv_obj_set_pos(h, lx, ly);
 	for (int s = 0; s < SYS_COUNT; s++) {
-		int y = ly + 30 + s * 30;
+		int y = ly + row + s * row;
 		s_legend_dot[s] = lv_obj_create(p);
 		lv_obj_remove_style_all(s_legend_dot[s]);
-		lv_obj_set_size(s_legend_dot[s], 16, 16);
-		lv_obj_set_pos(s_legend_dot[s], lx, y + 2);
+		lv_obj_set_size(s_legend_dot[s], ldot, ldot);
+		lv_obj_set_pos(s_legend_dot[s], lx, y + (s_small ? 3 : 2));
 		lv_obj_set_style_radius(s_legend_dot[s], LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_bg_color(s_legend_dot[s], lv_color_hex(SYS_COL[s]), 0);
 		lv_obj_set_style_bg_opa(s_legend_dot[s], LV_OPA_COVER, 0);
 		plain(s_legend_dot[s]);
-		s_legend_txt[s] = text(p, &lv_font_montserrat_16, SYS_COL[s]);
-		lv_obj_set_pos(s_legend_txt[s], lx + 26, y);
+		s_legend_txt[s] = text(p, fl, SYS_COL[s]);
+		lv_obj_set_pos(s_legend_txt[s], lx + (s_small ? 13 : 26), y);
 	}
-	s_sky_sum = text(p, &lv_font_montserrat_14, COL_DIM);
-	lv_obj_set_pos(s_sky_sum, lx, ly + 30 + SYS_COUNT * 30 + 10);
+	s_sky_sum = text(p, s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_14, COL_DIM);
+	lv_obj_set_pos(s_sky_sum, lx, ly + row + SYS_COUNT * row + (s_small ? 2 : 10));
 	lv_obj_set_width(s_sky_sum, s_w - lx - GAP);
-	lv_label_set_long_mode(s_sky_sum, LV_LABEL_LONG_MODE_WRAP);
+	lv_label_set_long_mode(s_sky_sum, s_small ? LV_LABEL_LONG_MODE_DOTS : LV_LABEL_LONG_MODE_WRAP);
 }
 
 static void build_signal(void)
 {
 	lv_obj_t *p = new_page(2);
 	int ph = s_h - TOP_H;
-	s_sig_x0 = 44;
-	s_sig_y0 = 40;
+	const lv_font_t *fs = s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_12;
+	s_sig_x0 = s_small ? 20 : 44;
+	s_sig_y0 = s_small ? 18 : 40;
 	s_sig_w = s_w - s_sig_x0 - GAP * 2;
-	s_sig_h = ph - s_sig_y0 - 44;
-	s_sig_note = text(p, &lv_font_montserrat_14, COL_DIM);
-	lv_obj_set_pos(s_sig_note, GAP * 2, 10);
+	s_sig_h = ph - s_sig_y0 - (s_small ? 16 : 44);
+	s_sig_note = text(p, s_small ? &lv_font_montserrat_10 : &lv_font_montserrat_14, COL_DIM);
+	lv_obj_set_pos(s_sig_note, GAP * 2, s_small ? 2 : 10);
 	for (int db = 0; db <= 60; db += 10) {
 		int y = s_sig_y0 + s_sig_h - s_sig_h * db / 60;
 		lv_obj_t *gl = box(p, s_sig_x0, y, s_sig_w, 1, COL_LINE);
 		lv_obj_set_style_bg_opa(gl, db == 0 ? LV_OPA_COVER : LV_OPA_40, 0);
-		lv_obj_t *l = text(p, &lv_font_montserrat_12, COL_DIM);
+		lv_obj_t *l = text(p, fs, COL_DIM);
 		char b[8];
 		snprintf(b, sizeof(b), "%d", db);
 		lv_label_set_text(l, b);
-		lv_obj_set_pos(l, 12, y - 8);
+		lv_obj_set_pos(l, s_small ? 4 : 12, y - (s_small ? 6 : 8));
 	}
 	for (int i = 0; i < BAR_MAX; i++) {
 		s_bars[i].bar = box(p, 0, 0, 10, 10, COL_TEXT);
 		lv_obj_set_style_radius(s_bars[i].bar, 3, 0);
 		lv_obj_set_hidden(s_bars[i].bar, true);
-		s_bars[i].val = text(p, &lv_font_montserrat_12, COL_WHITE);
+		s_bars[i].val = text(p, fs, COL_WHITE);
 		lv_obj_set_hidden(s_bars[i].val, true);
-		s_bars[i].name = text(p, &lv_font_montserrat_12, COL_TEXT);
+		s_bars[i].name = text(p, fs, COL_TEXT);
 		lv_obj_set_hidden(s_bars[i].name, true);
 	}
 }
@@ -1078,13 +1176,16 @@ static void zoom_cb(lv_event_t *e)
 
 void ui_wheel(int steps, int32_t x, int32_t y)
 {
-	if (!steps || s_tab != 3 || !s_page[3] || s_drag_on || lv_screen_active() != s_main)
+	if (!steps || (s_tab != 0 && s_tab != 3) || !s_page[s_tab] || s_drag_on || lv_screen_active() != s_main)
 		return;
 	lv_area_t a;
-	lv_obj_get_coords(s_page[3], &a);
+	lv_obj_get_coords(s_page[s_tab], &a);
 	if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2)
 		return;
-	zoom_by(steps);
+	if (s_tab == 0)
+		lv_obj_scroll_by_bounded(s_page[0], 0, steps * s_fix_step, LV_ANIM_ON);
+	else
+		zoom_by(steps);
 }
 
 static void recentre_cb(lv_event_t *e)
@@ -1103,6 +1204,8 @@ static void page_point(lv_point_t *p)
 	p->x -= a.x1;
 	p->y -= a.y1;
 }
+
+static void view_shift(double sx, double sy);
 
 static void map_drag_cb(lv_event_t *e)
 {
@@ -1129,8 +1232,13 @@ static void map_drag_cb(lv_event_t *e)
 	if (!s_drag_moved)
 		return;
 	lv_obj_set_pos(s_world, -MAP_MARGIN, -MAP_MARGIN);
+	view_shift(-dx, -dy);
+}
+
+static void view_shift(double sx, double sy)
+{
 	double lat, lon;
-	world_ll(s_cwx - dx, s_cwy - dy, s_mz, &lat, &lon);
+	world_ll(s_cwx + sx, s_cwy + sy, s_mz, &lat, &lon);
 	if (lat > 85.0)
 		lat = 85.0;
 	if (lat < -85.0)
@@ -1176,7 +1284,7 @@ static void build_map(void)
 	s_trail = lv_line_create(s_world);
 	lv_obj_set_size(s_trail, s_mw + 2 * MAP_MARGIN, s_mh + 2 * MAP_MARGIN);
 	lv_obj_set_style_line_color(s_trail, lv_color_hex(0xff3d9a), 0);
-	lv_obj_set_style_line_width(s_trail, 4, 0);
+	lv_obj_set_style_line_width(s_trail, s_small ? 3 : 4, 0);
 	lv_obj_set_style_line_rounded(s_trail, true, 0);
 	lv_obj_set_style_line_opa(s_trail, LV_OPA_90, 0);
 	lv_obj_set_hidden(s_trail, true);
@@ -1194,30 +1302,48 @@ static void build_map(void)
 	s_head = lv_line_create(s_world);
 	lv_obj_set_size(s_head, s_mw + 2 * MAP_MARGIN, s_mh + 2 * MAP_MARGIN);
 	lv_obj_set_style_line_color(s_head, lv_color_hex(COL_SEL), 0);
-	lv_obj_set_style_line_width(s_head, 4, 0);
+	lv_obj_set_style_line_width(s_head, s_small ? 3 : 4, 0);
 	lv_obj_set_style_line_rounded(s_head, true, 0);
 	lv_obj_set_hidden(s_head, true);
 	plain(s_head);
 	s_dot = lv_obj_create(s_world);
 	lv_obj_remove_style_all(s_dot);
-	lv_obj_set_size(s_dot, 20, 20);
+	s_dot_r = s_small ? 7 : 10;
+	s_head_len = s_small ? 28 : 44;
+	lv_obj_set_size(s_dot, 2 * s_dot_r, 2 * s_dot_r);
 	lv_obj_set_style_radius(s_dot, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_color(s_dot, lv_color_hex(COL_SEL), 0);
 	lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(s_dot, 3, 0);
+	lv_obj_set_style_border_width(s_dot, s_small ? 2 : 3, 0);
 	lv_obj_set_style_border_color(s_dot, lv_color_hex(COL_WHITE), 0);
 	lv_obj_set_hidden(s_dot, true);
 	plain(s_dot);
 
+	if (s_small) {
+		small_font(button(p, "+", GAP, GAP, 24, 20, zoom_cb, (void *)(intptr_t)1), &lv_font_montserrat_14);
+		small_font(button(p, "-", GAP, GAP + 24, 24, 20, zoom_cb, (void *)(intptr_t)-1), &lv_font_montserrat_14);
+		s_recentre = button(p, "CENTRE", GAP, GAP + 48, 52, 20, recentre_cb, NULL);
+		small_font(s_recentre, &lv_font_montserrat_10);
+		lv_obj_set_hidden(s_recentre, s_follow);
+		s_map_info = text(p, &lv_font_montserrat_10, COL_TEXT);
+		backing(s_map_info);
+		lv_obj_set_pos(s_map_info, GAP, s_mh - 18);
+		s_credit = text(p, &lv_font_montserrat_10, COL_TEXT);
+		backing(s_credit);
+		lv_obj_align(s_credit, LV_ALIGN_TOP_RIGHT, -GAP, GAP);
+		s_laid_z = -1;
+		s_laid_track = (size_t)-1;
+		return;
+	}
 	button(p, "ZOOM +", GAP, GAP, 96, 38, zoom_cb, (void *)(intptr_t)1);
 	button(p, "ZOOM -", GAP, GAP + 44, 96, 38, zoom_cb, (void *)(intptr_t)-1);
 	s_recentre = button(p, "RE-CENTRE", GAP, GAP + 88, 120, 38, recentre_cb, NULL);
 	lv_obj_set_hidden(s_recentre, s_follow);
 	button(p, "CLEAR TRAIL", s_mw - 130 - GAP, GAP, 130, 38, clear_track_cb, NULL);
-	s_map_info = text(p, &lv_font_montserrat_14, COL_WHITE);
+	s_map_info = text(p, &lv_font_montserrat_14, COL_TEXT);
 	backing(s_map_info);
 	lv_obj_set_pos(s_map_info, GAP, s_mh - 28);
-	s_credit = text(p, &lv_font_montserrat_12, COL_WHITE);
+	s_credit = text(p, &lv_font_montserrat_12, COL_TEXT);
 	backing(s_credit);
 	lv_obj_align(s_credit, LV_ALIGN_BOTTOM_RIGHT, -GAP, -GAP);
 	s_laid_z = -1;
@@ -1228,7 +1354,8 @@ static void pause_cb(lv_event_t *e)
 {
 	(void)e;
 	s_con_paused = !s_con_paused;
-	label_text(btn_label(s_con_pause), s_con_paused ? LV_SYMBOL_PLAY "  RESUME" : LV_SYMBOL_PAUSE "  PAUSE");
+	if (s_con_pause)
+		label_text(btn_label(s_con_pause), s_con_paused ? LV_SYMBOL_PLAY "  RESUME" : LV_SYMBOL_PAUSE "  PAUSE");
 	s_con_shown = (uint32_t)-1;
 	refresh(NULL);
 }
@@ -1241,10 +1368,38 @@ static void con_clear_cb(lv_event_t *e)
 	refresh(NULL);
 }
 
+static void build_console_small(lv_obj_t *p, int ph)
+{
+	s_con_pause = NULL;
+	s_src_label = text(p, &lv_font_montserrat_10, COL_WHITE);
+	lv_obj_set_pos(s_src_label, GAP, 2);
+	lv_obj_set_size(s_src_label, s_w - 2 * GAP, 13);
+	lv_label_set_long_mode(s_src_label, LV_LABEL_LONG_MODE_DOTS);
+	s_con_stats = text(p, &lv_font_montserrat_10, COL_DIM);
+	lv_obj_set_pos(s_con_stats, GAP, 15);
+	lv_obj_set_size(s_con_stats, s_w - 2 * GAP, 24);
+	lv_label_set_long_mode(s_con_stats, LV_LABEL_LONG_MODE_DOTS);
+	int top = 41, bh = ph - top - GAP;
+	lv_obj_t *bg = box(p, GAP, top, s_w - 2 * GAP, bh, 0x020607);
+	lv_obj_set_style_radius(bg, 4, 0);
+	s_con_text = text(bg, &lv_font_montserrat_10, COL_TEXT);
+	lv_obj_set_pos(s_con_text, 4, 3);
+	lv_obj_set_width(s_con_text, s_w - 2 * GAP - 8);
+	lv_label_set_long_mode(s_con_text, LV_LABEL_LONG_MODE_CLIP);
+	s_con_lines = (bh - 6) / lv_font_get_line_height(&lv_font_montserrat_10);
+	if (s_con_lines < 1)
+		s_con_lines = 1;
+	s_con_shown = (uint32_t)-1;
+}
+
 static void build_console(void)
 {
 	lv_obj_t *p = new_page(4);
 	int ph = s_h - TOP_H;
+	if (s_small) {
+		build_console_small(p, ph);
+		return;
+	}
 	s_con_pause = button(p, s_con_paused ? LV_SYMBOL_PLAY "  RESUME" : LV_SYMBOL_PAUSE "  PAUSE", GAP, GAP, 120, 34, pause_cb, NULL);
 	button(p, "CLEAR", GAP + 128, GAP, 90, 34, con_clear_cb, NULL);
 	s_con_stats = text(p, &lv_font_montserrat_12, COL_DIM);
@@ -1288,6 +1443,8 @@ static void update_fix(void)
 		snprintf(s, sizeof(s), "mode %c", f->pos_mode);
 	else
 		snprintf(s, sizeof(s), "%s", q ? q : "");
+	if (s_small && !data_fresh() && s_src[0])
+		snprintf(s, sizeof(s), "%.150s", s_src);
 	card(0, v, s[0] ? s : "-", bc);
 
 	if (f->have_pos) {
@@ -1397,8 +1554,8 @@ static void update_fix(void)
 	s[0] = 0;
 	for (int i = 0; i < s_g.ntypes && k < (int)sizeof(s) - 10; i++)
 		k += snprintf(s + k, sizeof(s) - (size_t)k, "%s%s", i ? " " : "", s_g.types[i].name);
-	bool ant_open = s_g.antenna[0] && strstr(s_g.antenna, "OPEN");
-	bool ant_short = s_g.antenna[0] && strstr(s_g.antenna, "SHORT");
+	bool ant_open = !ok && s_g.antenna[0] && strstr(s_g.antenna, "OPEN");
+	bool ant_short = !ok && s_g.antenna[0] && strstr(s_g.antenna, "SHORT");
 	const char *rx_sub = ant_open ? "check the antenna cable and plug" : ant_short ? "shorted: check the antenna cable" : s[0] ? s : "no sentences yet";
 	card(12, rx, rx_sub, ant_open || ant_short ? COL_BAD : COL_TEXT);
 	if (s_track_m >= 1000.0)
@@ -1437,7 +1594,7 @@ static void update_sky(void)
 			continue;
 		double r = s_sky_r * (90.0 - s->elev) / 90.0;
 		double a = s->azim * M_PI / 180.0;
-		int x = s_sky_cx + (int)lround(r * sin(a)) - 14, y = s_sky_cy - (int)lround(r * cos(a)) - 14;
+		int x = s_sky_cx + (int)lround(r * sin(a)) - s_sky_dot / 2, y = s_sky_cy - (int)lround(r * cos(a)) - s_sky_dot / 2;
 		skysat_t *d = &s_sky[shown++];
 		uint32_t col = SYS_COL[s->sys];
 		lv_obj_set_pos(d->dot, x, y);
@@ -1457,7 +1614,12 @@ static void update_sky(void)
 		char b[80];
 		tu += use[s];
 		tv += cnt[s];
-		if (cnt[s] || use[s]) {
+		if ((cnt[s] || use[s]) && s_small) {
+			if (sn[s])
+				snprintf(b, sizeof(b), "%-8s %2d / %-2d   %d dB", gnss_sys_name(s), use[s], cnt[s], sum[s] / sn[s]);
+			else
+				snprintf(b, sizeof(b), "%-8s %2d / %-2d   -", gnss_sys_name(s), use[s], cnt[s]);
+		} else if (cnt[s] || use[s]) {
 			if (sn[s])
 				snprintf(b, sizeof(b), "%-8s  %2d / %-2d   %d dB", gnss_sys_name(s), use[s], cnt[s], sum[s] / sn[s]);
 			else
@@ -1470,8 +1632,11 @@ static void update_sky(void)
 		lv_obj_set_style_opa(s_legend_dot[s], cnt[s] || use[s] ? LV_OPA_COVER : LV_OPA_40, 0);
 	}
 	char b[200];
-	snprintf(b, sizeof(b), "%d used, %d in view, %d plotted.\nFilled = used in the fix, ring = in view, faded = no signal.", tu, tv,
-		shown);
+	if (s_small)
+		snprintf(b, sizeof(b), "%d used, %d in view, %d plotted", tu, tv, shown);
+	else
+		snprintf(b, sizeof(b), "%d used, %d in view, %d plotted.\nFilled = used in the fix, ring = in view, faded = no signal.", tu,
+			tv, shown);
 	label_text(s_sky_sum, b);
 }
 
@@ -1520,7 +1685,7 @@ static void update_signal(void)
 		if (slot >= 20 && snr) {
 			snprintf(t, sizeof(t), "%d", snr);
 			label_text(b->val, t);
-			lv_obj_set_pos(b->val, x + bw / 2 - 8, s_sig_y0 + s_sig_h - h - 16);
+			lv_obj_set_pos(b->val, x + bw / 2 - (s_small ? 6 : 8), s_sig_y0 + s_sig_h - h - (s_small ? 12 : 16));
 			lv_obj_set_hidden(b->val, false);
 		} else {
 			lv_obj_set_hidden(b->val, true);
@@ -1531,7 +1696,7 @@ static void update_signal(void)
 			snprintf(t, sizeof(t), "%d", s->prn);
 		label_text(b->name, t);
 		text_col(b->name, col);
-		lv_obj_set_pos(b->name, x + bw / 2 - (slot >= 30 ? 12 : 7), s_sig_y0 + s_sig_h + 6);
+		lv_obj_set_pos(b->name, x + bw / 2 - (slot >= 30 ? 12 : 7), s_sig_y0 + s_sig_h + (s_small ? 2 : 6));
 		lv_obj_set_hidden(b->name, slot < 14);
 	}
 	for (int i = n; i < BAR_MAX; i++) {
@@ -1541,7 +1706,8 @@ static void update_signal(void)
 	}
 	char t[160];
 	if (n)
-		snprintf(t, sizeof(t), "C/N0 in dB-Hz, %d satellites, %d used in the fix (bright bars)", n, used_n);
+		snprintf(t, sizeof(t), s_small ? "C/N0 dB-Hz, %d satellites, %d used (bright)" : "C/N0 in dB-Hz, %d satellites, %d used in the fix (bright bars)",
+			n, used_n);
 	else
 		snprintf(t, sizeof(t), "C/N0 in dB-Hz: no satellites yet");
 	label_text(s_sig_note, t);
@@ -1576,7 +1742,7 @@ static void update_map(void)
 	if (f->have_pos) {
 		double x, y;
 		local_px(f->lat, f->lon, &x, &y);
-		lv_obj_set_pos(s_dot, (int32_t)lround(x) - 10, (int32_t)lround(y) - 10);
+		lv_obj_set_pos(s_dot, (int32_t)lround(x) - s_dot_r, (int32_t)lround(y) - s_dot_r);
 		lv_obj_set_style_bg_color(s_dot, lv_color_hex(ok ? COL_SEL : COL_GREY), 0);
 		lv_obj_set_hidden(s_dot, false);
 		double mpp = 156543.03392 * cos(f->lat * M_PI / 180.0) / pow(2.0, s_mz);
@@ -1592,8 +1758,8 @@ static void update_map(void)
 			double a = f->course * M_PI / 180.0;
 			s_head_pts[0].x = (lv_value_precise_t)x;
 			s_head_pts[0].y = (lv_value_precise_t)y;
-			s_head_pts[1].x = (lv_value_precise_t)(x + 44.0 * sin(a));
-			s_head_pts[1].y = (lv_value_precise_t)(y - 44.0 * cos(a));
+			s_head_pts[1].x = (lv_value_precise_t)(x + s_head_len * sin(a));
+			s_head_pts[1].y = (lv_value_precise_t)(y - s_head_len * cos(a));
 			lv_line_set_points(s_head, s_head_pts, 2);
 			lv_obj_set_hidden(s_head, false);
 		} else {
@@ -1606,7 +1772,8 @@ static void update_map(void)
 	}
 	char b[200];
 	const char *state = !f->have_pos ? "waiting for a fix" : ok ? (s_follow ? "following" : "panned") : "last known position";
-	snprintf(b, sizeof(b), "%.5f, %.5f   z%d   %s%s%s", s_mlat, s_mlon, s_mz, state, s_map_note[0] ? "   " : "", s_map_note);
+	snprintf(b, sizeof(b), s_small ? "%.5f, %.5f  z%d  %s%s%s" : "%.5f, %.5f   z%d   %s%s%s", s_mlat, s_mlon, s_mz, state,
+		s_map_note[0] ? (s_small ? "  " : "   ") : "", s_map_note);
 	label_text(s_map_info, b);
 }
 
@@ -1631,7 +1798,13 @@ static void update_console(void)
 		memcpy(s_rate_prev, s_g.types, sizeof(s_rate_prev));
 		s_rate_nprev = s_g.ntypes;
 		s_rate_ms = s_now;
-		label_text(s_con_stats, s_rate_text);
+		if (!s_small)
+			label_text(s_con_stats, s_rate_text);
+	}
+	if (s_small) {
+		static char st[sizeof(s_rate_text) + 16];
+		snprintf(st, sizeof(st), "%s%s", s_con_paused ? "PAUSED (space)   " : "", s_rate_text);
+		label_text(s_con_stats, st);
 	}
 	if (s_con_paused || s_g.log_count == s_con_shown)
 		return;
@@ -1679,7 +1852,7 @@ static void update_bar(void)
 		label_text(s_rec_label, b);
 		text_col(s_rec_label, COL_BAD);
 	} else {
-		label_text(s_rec_label, LV_SYMBOL_PLAY "  REC");
+		label_text(s_rec_label, s_small ? LV_SYMBOL_PLAY " REC" : LV_SYMBOL_PLAY "  REC");
 		text_col(s_rec_label, COL_TEXT);
 	}
 }
@@ -1718,6 +1891,9 @@ static void layout(void)
 	lv_display_t *d = lv_display_get_default();
 	s_w = lv_display_get_horizontal_resolution(d);
 	s_h = lv_display_get_vertical_resolution(d);
+	s_small = s_h < 240 || s_w < 400;
+	s_top = s_small ? TOP_SMALL : TOP_BIG;
+	s_gap = s_small ? GAP_SMALL : GAP_BIG;
 	lv_obj_clean(s_main);
 	lv_obj_set_style_bg_color(s_main, lv_color_hex(COL_BG), 0);
 	lv_obj_set_style_bg_opa(s_main, LV_OPA_COVER, 0);
@@ -1747,6 +1923,116 @@ static void on_resize(lv_event_t *e)
 {
 	(void)e;
 	lv_async_call(relayout, NULL);
+}
+
+static void fix_scroll(int dy)
+{
+	if (s_page[0] && s_fix_step)
+		lv_obj_scroll_by_bounded(s_page[0], 0, dy, LV_ANIM_ON);
+}
+
+static void map_key(int key)
+{
+	double step_x = s_mw / 3.0, step_y = s_mh / 3.0;
+	switch (key) {
+	case UI_KEY_UP:
+		view_shift(0, -step_y);
+		break;
+	case UI_KEY_DOWN:
+		view_shift(0, step_y);
+		break;
+	case UI_KEY_LEFT:
+		view_shift(-step_x, 0);
+		break;
+	case UI_KEY_RIGHT:
+		view_shift(step_x, 0);
+		break;
+	case UI_KEY_ZOOM_IN:
+	case UI_KEY_PGUP:
+		zoom_by(1);
+		break;
+	case UI_KEY_ZOOM_OUT:
+	case UI_KEY_PGDN:
+		zoom_by(-1);
+		break;
+	case UI_KEY_ENTER:
+		recentre_cb(NULL);
+		break;
+	case 'c':
+		clear_track_cb(NULL);
+		break;
+	default:
+		break;
+	}
+}
+
+void ui_key(int key)
+{
+	if (!s_main || !s_badge)
+		return;
+	if (s_about) {
+		if (key == 'q' && s_cfg.quit)
+			s_cfg.quit();
+		else
+			about_close_cb(NULL);
+		return;
+	}
+	if (lv_screen_active() != s_main || s_drag_on)
+		return;
+	if (key >= '1' && key < '1' + TABS) {
+		set_tab(key - '1');
+		return;
+	}
+	switch (key) {
+	case UI_KEY_TAB:
+		set_tab((s_tab + 1) % TABS);
+		return;
+	case UI_KEY_BACKTAB:
+		set_tab((s_tab + TABS - 1) % TABS);
+		return;
+	case 'q':
+	case UI_KEY_ESC:
+		if (s_cfg.quit)
+			s_cfg.quit();
+		return;
+	case 'a':
+		about_cb(NULL);
+		return;
+	case 'r':
+		rec_cb(NULL);
+		return;
+	default:
+		break;
+	}
+	if (s_tab == 3) {
+		map_key(key);
+		return;
+	}
+	if (key == UI_KEY_LEFT) {
+		set_tab((s_tab + TABS - 1) % TABS);
+		return;
+	}
+	if (key == UI_KEY_RIGHT) {
+		set_tab((s_tab + 1) % TABS);
+		return;
+	}
+	if (s_tab == 0) {
+		if (key == UI_KEY_DOWN)
+			fix_scroll(-s_fix_step);
+		else if (key == UI_KEY_UP)
+			fix_scroll(s_fix_step);
+		else if (key == UI_KEY_PGDN)
+			fix_scroll(-3 * s_fix_step);
+		else if (key == UI_KEY_PGUP)
+			fix_scroll(3 * s_fix_step);
+		else if (key == 'c')
+			clear_track_cb(NULL);
+	} else if (s_tab == 4) {
+		if (key == ' ')
+			pause_cb(NULL);
+		else if (key == 'c')
+			con_clear_cb(NULL);
+	}
 }
 
 void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot)
