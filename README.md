@@ -2,6 +2,8 @@
 
 A GPS and GNSS receiver monitor for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in a GPS and it finds it, then shows the fix, the satellites, their signal levels, your position on a map and the raw sentences. Made to replace PyGPSClient on the uConsole with the HackerGadgets AIO board, so it's one small binary instead of a Python install, and it works with any serial or USB GPS dongle on any Linux PC. Built the same way as [adsb-radar](https://github.com/ak-rex/adsb-radar): same look, same window or fullscreen modes, same map tiles. Runs on arm64 (uConsole, DevTerm, Cardputer Zero, Raspberry Pi) and x86-64.
 
+![gps-client in a 1024x600 window on the FIX screen with a 3D fix](screenshot.png)
+
 ## What you see
 
 Five tabs along the top, then the fix state (3D FIX, 2D FIX, NO FIX, NO DATA, or DGPS / RTK when the receiver says so), where the data comes from and the messages per second, **REC** and **About** at the top right.
