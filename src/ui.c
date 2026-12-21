@@ -1511,8 +1511,8 @@ static void update_fix(void)
 		card(7, "-", "", COL_GREY);
 	}
 	if (f->have_acc) {
-		snprintf(v, sizeof(v), "\xc2\xb1%.1f m", f->acc_h);
-		snprintf(s, sizeof(s), "horizontal; vertical \xc2\xb1%.1f m", f->acc_v);
+		snprintf(v, sizeof(v), "+/-%.1f m", f->acc_h);
+		snprintf(s, sizeof(s), "horizontal; vertical +/-%.1f m", f->acc_v);
 		card(8, v, s, live);
 	} else if (f->hdop > 0 && ok) {
 		snprintf(v, sizeof(v), "~%.0f m", f->hdop * 2.5);
