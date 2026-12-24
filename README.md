@@ -101,7 +101,7 @@ Fullscreen reads the keyboard straight from `/dev/input` and keeps it to itself 
 The same tiles as adsb-radar: `STYLE/Z/X/Y.png` in `~/.local/share/gps-client/maps`, else `/usr/share/gps-client/maps`, or wherever `--maps` points. To use the tiles you already have for adsb-radar, run with `--maps ~/.local/share/adsb-radar/maps`.
 
 - **No maps at all:** online, it makes `maps/osm/` and downloads [OpenStreetMap](https://www.openstreetmap.org) tiles as they come on screen, keeping them for offline use. Only the tiles on screen are fetched, never whole areas.
-- **Starter packs** (zoom 0-6, whole world): `atlas`, `dark-matter-brown`, `osm`, `positron` from images.ak-rex.com, e.g. `https://images.ak-rex.com/download/dark-matter-brown.zip`. Each zip holds `maps/STYLE/`, so unzip it into `~/.local/share/gps-client/`.
+- **Starter packs** (zoom 0-6, whole world): `atlas`, `dark-matter-brown`, `osm`, `positron` from [ak-rex.com](https://ak-rex.com): open Custom OS Images and Software, then Misc. Software. Each zip holds `maps/STYLE/`, so unzip it into `~/.local/share/gps-client/`.
 - **Dark Matter and Positron** from CARTO need a free non-commercial key from https://carto.com/basemaps/apikey, on the first line of `~/.local/share/gps-client/carto-key.txt`. CARTO's terms rule out moving vehicles, so use OSM or your own tiles in the car.
 
 When a zoom level is missing it stretches the deepest one it has. Downloads say `gps-client/0.3 (+https://github.com/ak-rex)` in the User-Agent, as OpenStreetMap asks. Map downloads tell the tile server which area you're looking at; `--offline` stops them.
