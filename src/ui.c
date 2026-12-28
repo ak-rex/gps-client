@@ -1864,6 +1864,8 @@ static void refresh(lv_timer_t *t)
 		return;
 	s_now = mono_ms();
 	s_snapshot(&s_g, s_src, sizeof(s_src), &s_live);
+	if (s_cfg.clock_result && s_cfg.clock_result(s_clock_msg, sizeof(s_clock_msg)))
+		s_clock_msg_ms = s_now;
 	track_update();
 	rec_log();
 	update_bar();

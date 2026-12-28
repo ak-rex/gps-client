@@ -1,5 +1,4 @@
 #define _GNU_SOURCE
-#include <errno.h>
 #include <getopt.h>
 #include <pthread.h>
 #include <signal.h>
@@ -11,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "lvgl.h"
+#include "clock.h"
 #include "display.h"
 #include "gnss.h"
 #include "source.h"
@@ -126,22 +126,6 @@ static void found(const char *port, int baud)
 		rename(part, s_settings);
 	else
 		unlink(part);
-}
-
-static int set_clock(double epoch, char *msg, size_t msg_n)
-{
-	struct timespec ts;
-	ts.tv_sec = (time_t)epoch;
-	ts.tv_nsec = (long)((epoch - (double)ts.tv_sec) * 1e9);
-	if (clock_settime(CLOCK_REALTIME, &ts) == 0) {
-		snprintf(msg, msg_n, "clock set from GPS");
-		return 0;
-	}
-	if (errno == EPERM)
-		snprintf(msg, msg_n, "needs root to set the clock");
-	else
-		snprintf(msg, msg_n, "can't set the clock: %s", strerror(errno));
-	return -1;
 }
 
 static void usage(FILE *f)
@@ -325,7 +309,8 @@ int main(int argc, char **argv)
 		s_cfg.tile_landed = tiles_landed;
 	}
 	s_cfg.app = "gps-client " VERSION;
-	s_cfg.set_clock = set_clock;
+	s_cfg.set_clock = clock_set;
+	s_cfg.clock_result = clock_result;
 	s_cfg.quit = quit;
 
 	sopts.saved_port = s_saved_port;

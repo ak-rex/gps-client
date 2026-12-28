@@ -16,6 +16,7 @@ typedef struct {
 	void (*tile_want)(const char *style, int z, int x, int y);
 	unsigned (*tile_landed)(void);
 	int (*set_clock)(double epoch, char *msg, size_t msg_n);
+	bool (*clock_result)(char *msg, size_t msg_n);
 	void (*quit)(void);
 } ui_config_t;
 

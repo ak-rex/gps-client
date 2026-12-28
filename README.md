@@ -115,7 +115,7 @@ When a zoom level is missing it stretches the deepest one it has. Downloads say 
 
 ## Setting the clock
 
-The CLOCK card shows how far the system clock is from GPS time (about: serial sentences arrive a little after the second they describe). **SET** sets the system clock from GPS time, which needs root, so it says so when run as a normal user. On a uConsole with no network, `sudo gps-client` then SET, then `sudo hwclock -w` stores it in the AIO board's RTC.
+The CLOCK card shows how far the system clock is from GPS time (about: serial sentences arrive a little after the second they describe). **SET** sets the system clock from GPS time, and the hardware clock with it, through systemd's time service. If network time is on, it goes off for a moment and back on. On a uConsole the `hackergadgets-uconsole-aio-board` package lets the logged-in user do it with no password. Anywhere else the card says so if it isn't allowed; running it as root always works, and that sets the system clock only.
 
 ## Permissions
 
@@ -156,7 +156,7 @@ For amd64, build with `CC=gcc`, install `build/x86_64-linux-gnu/gps-client` and 
 
 ## Releases
 
-Pushing a tag like `v0.3` runs `.github/workflows/release.yml`: it builds and tests on amd64 and arm64 in Debian trixie, packages both debs and publishes them as `gps-client-amd64.deb` and `gps-client-arm64.deb` on a GitHub release, with the top changelog entry as the notes. The tag has to match the version in the Makefile and `DEBIAN/control`.
+Pushing a tag like `v0.4` runs `.github/workflows/release.yml`: it builds and tests on amd64 and arm64 in Debian trixie, packages both debs and publishes them as `gps-client-amd64.deb` and `gps-client-arm64.deb` on a GitHub release, with the top changelog entry as the notes. The tag has to match the version in the Makefile and `DEBIAN/control`.
 
 ## Licence
 
